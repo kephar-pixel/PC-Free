@@ -148,6 +148,8 @@ Override resources only when the host has spare capacity:
 WINDOWS_RAM=6G WINDOWS_CORES=4 WINDOWS_DISK=64G docker compose up -d
 ```
 
+If you override `WINDOWS_DISK`, pass the same value to `./preflight.sh` so its disk check matches.
+
 Do not set `KVM=N` for normal use; without KVM, Windows runs in software emulation (~10x slower).
 
 ---
@@ -267,7 +269,7 @@ The included `windows10.yml` defaults to 4 GB RAM / 2 cores / 64 GB disk (dockur
 WINDOWS_RAM=6G WINDOWS_CORES=4 WINDOWS_DISK=64G docker compose up -d
 ```
 
-Only raise these if the host has spare CPU/RAM. On a 2-core/8 GB Codespace or laptop, 4G/2 is the practical maximum. Do not go below 4G/2 for Windows 10.
+Only raise these if the host has spare CPU/RAM. On a 2-core/8 GB Codespace or laptop, 4G/2 is the practical maximum. Do not go below 4G/2 for Windows 10. If you override `WINDOWS_DISK`, pass the same value to `./preflight.sh` so its disk check matches.
 
 ### Switch to Windows 11
 

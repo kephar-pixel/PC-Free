@@ -1,0 +1,8 @@
+# Local VM data (large, user-specific)
+windows/
+
+# Local build output
+dist/
+
+# Local environment
+.env

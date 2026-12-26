@@ -22,7 +22,7 @@ PC-Free is an open-source project that lets you run Windows 10 directly in your 
 
 - ✅ **100% Free** - No hidden costs or subscriptions
 - ✅ **Browser-Based** - Access Windows from any device
-- ✅ **5-Minute Setup** - Deploy Windows 10 in minutes
+- ✅ **Quick Setup** - Deploy Windows 10 in minutes
 - ✅ **No PC Required** - Run Windows without owning a Windows PC
 - ✅ **Docker Container** - Isolated, secure, and portable
 - ✅ **Persistent Data** - Your files and apps survive restarts
@@ -63,114 +63,105 @@ Compare PC-Free with other Windows cloud solutions:
 
 ---
 
-## Quick Start: Run Windows 10 in 5 Minutes
+## ⚠️ Performance warning: KVM is required
 
-### Method 1: One-Click GitHub Codespaces (Recommended)
+Windows 10 here runs in a Docker container via dockurr/windows. For usable speed, the host must expose `/dev/kvm` (Intel VT-x/AMD-V) and, if the host itself is a VM, nested virtualization.
 
-The fastest way to get Windows 10 running in your browser:
+Without KVM, dockurr/windows falls back to software emulation and is roughly 10x slower. Windows 10 may boot but be unusable or appear frozen. GitHub Codespaces usually does not provide `/dev/kvm`, so a Windows PC running in a Codespace will often be slow or freeze no matter how the compose file is tuned.
 
-1. **Fork this repository** - Click "Fork" button at top right
-2. **Open Codespace** - Click "Code" → "Codespaces" → "Create codespace on main"
-3. **Wait for setup** - Environment loads automatically (~2 minutes)
-4. **Follow the Guía Rápida below**
+Run `./preflight.sh` before starting. If it fails on KVM, use a Linux host or a VPS/cloud host with nested virtualization — or a different cloud PC. Do not "fix" it by setting `KVM=N` for normal use.
 
-### Method 2: Manual Docker Setup
-
-For local Docker installation, see the complete guide below.
+This repo now includes an optimized `windows10.yml` and `preflight.sh`. The old advice to use 10 GB RAM/4 cores and `/tmp/docker-data` was oversized/unsafe and has been replaced: the VM disk lives in `./windows` on a real disk, and the default is 4 GB RAM / 2 cores / 64 GB disk.
 
 ---
 
-## Guía Rápida
+## Quick Start: Run Windows 10
 
-### 1️⃣ Verifica el almacenamiento disponible
+### Method 1: GitHub Codespaces (only if KVM is available)
 
-```bash
-df -h
-```
+A Codespace gives you a terminal and Docker, but it does not automatically start Windows. Also, Codespaces usually does not expose `/dev/kvm`, so Windows will be slow or unusable there. Use this method only if your Codespace/plan provides KVM or nested virtualization.
 
-Escoge la partición con más espacio libre.
+1. Create the Codespace.
+2. Open a terminal and run `./preflight.sh`. If it fails, stop: this host is not suitable for the Windows PC.
+3. Start it: `docker compose up -d` (or `docker-compose up -d`).
+4. Forward port 8006 and open it in Chrome. In Codespaces, use the "Ports" tab to forward/make 8006 public.
 
-### 2️⃣ Crea la carpeta de datos para Docker
+### Method 2: Local Docker (recommended when KVM is available)
 
-```bash
-sudo mkdir -p /tmp/docker-data
-```
+Use a Linux host with VT-x/AMD-V enabled and KVM exposed. Docker Engine is required; Docker Desktop on Linux/macOS/Windows 10 does not provide KVM access. See the dockurr/windows requirements for details.
 
-### 3️⃣ Configura Docker
-
-Edita el archivo:
+Then run the same commands:
 
 ```bash
-sudo nano /etc/docker/daemon.json
+./preflight.sh
+docker compose up -d
 ```
 
-Agrega:
-
-```json
-{
-  "data-root": "/tmp/docker-data"
-}
-```
-
-### 4️⃣ Reinicia tu Codespace
-
-Para aplicar los cambios de configuración.
-
-### 5️⃣ Verifica Docker
-
-```bash
-docker info
-```
-
-Asegúrate de que `Docker Root Dir` sea `/tmp/docker-data`.
+Open `http://localhost:8006/`.
 
 ---
 
-## 🧱 Archivo `windows10.yml`
+## Guía Rápida Corregida
+
+1. Ejecuta `./preflight.sh`. Si falla por KVM, esta máquina no sirve para la PC: usa un host Linux con VT-x/AMD-V o un VPS con virtualización anidada. GitHub Codespaces normalmente no expone KVM.
+2. Arranca el contenedor: `docker compose up -d` (o `docker-compose up -d`).
+3. Abre `http://localhost:8006/` (en Codespaces, abre el puerto 8006 reenviado).
+
+No coloques el disco de la VM en `/tmp` ni en el data-root de Docker. El disco vive en `./windows`.
+
+---
+
+## 🧱 Windows 10 compose file
+
+The repo includes `windows10.yml` and `preflight.sh`. Use those instead of a manual file.
+
+The optimized file uses the official dockurr/windows storage path (`./windows:/storage`), defaults to 4 GB RAM / 2 cores / 64 GB disk, and does not put the VM disk on `/tmp` or the Docker data root. `restart: unless-stopped` avoids tight restart loops.
 
 ```yaml
-# Antes de ejecutar docker-compose up, ejecuta:
-# bash check_github_follow.sh || exit 1
-# Si no sigues a https://github.com/jephersonRD, el entorno no se iniciará.
 services:
   windows:
     image: dockurr/windows
     container_name: windows
     environment:
       VERSION: "10"
-      USERNAME: ${WINDOWS_USERNAME}
-      PASSWORD: ${WINDOWS_PASSWORD}
-      RAM_SIZE: "10G"
-      CPU_CORES: "4"
+      RAM_SIZE: "${WINDOWS_RAM:-4G}"
+      CPU_CORES: "${WINDOWS_CORES:-2}"
+      DISK_SIZE: "${WINDOWS_DISK:-64G}"
+      USERNAME: "${WINDOWS_USERNAME:-Docker}"
+      PASSWORD: "${WINDOWS_PASSWORD:-admin}"
+    devices:
+      - /dev/kvm:/dev/kvm
+      - /dev/net/tun:/dev/net/tun
     cap_add:
       - NET_ADMIN
     ports:
       - "8006:8006"
-      - "3389:3389/tcp"
     volumes:
-      - /tmp/docker-data:/mnt/disco1
-      - windows-data:/mnt/windows-data
-    devices:
-      - "/dev/kvm:/dev/kvm"
-      - "/dev/net/tun:/dev/net/tun"
+      - ./windows:/storage
+    restart: unless-stopped
     stop_grace_period: 2m
-    restart: always
-
-volumes:
-  windows-data:
 ```
+
+Override resources only when the host has spare capacity:
+
+```bash
+WINDOWS_RAM=6G WINDOWS_CORES=4 WINDOWS_DISK=64G docker compose up -d
+```
+
+Do not set `KVM=N` for normal use; without KVM, Windows runs in software emulation (~10x slower).
 
 ---
 
-## 🗝️ Archivo `.env`
+## 🗝️ Archivo `.env` (opcional)
+
+Las credenciales son opcionales; el contenedor usa por defecto el usuario `Docker` y la contraseña `admin`. Si quieres credenciales personalizadas, crea `.env` junto a `windows10.yml`:
 
 ```ini
 WINDOWS_USERNAME=YourUsername
 WINDOWS_PASSWORD=YourPassword
-GITHUB_USER=YourGitHubUsername
 ```
 
-### 🛑 Agrega este archivo a tu `.gitignore`:
+Luego recarga el contenedor. Añade `.env` a `.gitignore`:
 
 ```bash
 echo ".env" >> .gitignore
@@ -183,33 +174,36 @@ echo ".env" >> .gitignore
 ### Iniciar por primera vez
 
 ```bash
-docker-compose -f windows10.yml up
+./preflight.sh
+docker compose up -d
+# Compose v1: docker-compose up -d
 ```
 
 ### 🔌 Apagar la PC
 
 ```bash
-docker stop windows
+docker compose stop windows
 ```
+
+### ⚠️ Datos
+
+`docker compose stop`/down mantiene el disco en `./windows`. Para borrar los datos de Windows, haz copia de seguridad y elimina `./windows` manualmente.
 
 ---
 
 ## System Requirements
 
-### For GitHub Codespaces (Recommended)
+### For the Windows PC (recommended)
 
-- GitHub account (free tier supported)
-- Modern web browser (Chrome 90+, Firefox 88+, Edge 90+, Safari 14+)
-- 10GB+ available Codespace storage
-- Stable internet connection (2 Mbps+ recommended)
+- Linux host with VT-x/AMD-V and KVM exposed (`/dev/kvm`); nested virtualization if the host is a VM
+- Docker Engine 20.10+ (not Docker Desktop on Linux/macOS/Windows 10, which lacks KVM)
+- 8 GB+ RAM (16 GB recommended), 4+ CPU cores for comfortable use
+- 80 GB+ free disk for the 64 GB VM disk plus image/ISO headroom
+- A modern browser (Chrome 90+, Firefox 88+, Edge 90+, Safari 14+)
 
-### For Local Docker Installation
+### GitHub Codespaces
 
-- Docker Engine 20.10 or higher
-- 20GB+ free disk space
-- 8GB+ RAM (16GB recommended)
-- KVM support (Linux hosts) or Hyper-V (Windows hosts)
-- Operating System: Linux, macOS, or Windows 10/11 Pro
+Codespaces can run Docker, but they usually do not expose `/dev/kvm`. Windows 10 will be software-emulated (~10x slower) and may freeze. Use Codespaces for the website/terminal, not for a fast Windows PC, unless your plan/region provides KVM or nested virtualization.
 
 ---
 
@@ -217,10 +211,12 @@ docker stop windows
 
 ### Start Windows Environment
 
-Start the Windows container:
+Run the preflight check, then start the container:
 
 ```bash
-docker-compose -f windows10.yml up -d
+./preflight.sh
+docker compose up -d
+# Compose v1: docker-compose up -d
 ```
 
 ### Stop Windows Environment
@@ -228,7 +224,7 @@ docker-compose -f windows10.yml up -d
 Stop the Windows container gracefully:
 
 ```bash
-docker stop windows
+docker compose stop windows
 ```
 
 ### Restart Windows
@@ -236,7 +232,7 @@ docker stop windows
 Restart the container (useful after freezes):
 
 ```bash
-docker restart windows
+docker compose restart windows
 ```
 
 ### View Container Logs
@@ -244,20 +240,20 @@ docker restart windows
 Monitor Windows container activity:
 
 ```bash
-docker logs -f windows
+docker compose logs -f windows
 ```
 
 Press Ctrl+C to exit log view.
 
 ### Complete Removal
 
-Remove container and all data volumes:
+Remove the container (the VM disk in `./windows` is kept):
 
 ```bash
-docker-compose -f windows10.yml down -v
+docker compose down
 ```
 
-**⚠️ Warning**: This deletes all Windows data permanently.
+**⚠️ Warning**: To erase the Windows data, back up `./windows` and then delete that folder manually. `docker compose down` alone does not delete the bind-mounted disk.
 
 ---
 
@@ -265,48 +261,31 @@ docker-compose -f windows10.yml down -v
 
 ### Customize System Resources
 
-Edit `windows10.yml` to adjust resources:
+The included `windows10.yml` defaults to 4 GB RAM / 2 cores / 64 GB disk (dockurr/windows' safe defaults). Override via environment variables:
 
-```yaml
-environment:
-  VERSION: "10"              # Windows version (10 or 11)
-  RAM_SIZE: "10G"           # RAM allocation
-  CPU_CORES: "4"            # CPU core count
-  DISK_SIZE: "64G"          # Virtual disk size
-  USERNAME: ${WINDOWS_USERNAME}
-  PASSWORD: ${WINDOWS_PASSWORD}
+```bash
+WINDOWS_RAM=6G WINDOWS_CORES=4 WINDOWS_DISK=64G docker compose up -d
 ```
+
+Only raise these if the host has spare CPU/RAM. On a 2-core/8 GB Codespace or laptop, 4G/2 is the practical maximum. Do not go below 4G/2 for Windows 10.
 
 ### Switch to Windows 11
 
-Change Windows version in environment:
-
-```yaml
-environment:
-  VERSION: "11"  # Windows 11
-```
+Change `VERSION` to `"11"` in `windows10.yml`. Windows 11 may need more RAM/CPU; check the host first.
 
 ### Enable RDP Access
 
-Add RDP port mapping for native Remote Desktop:
-
-```yaml
-ports:
-  - "8006:8006"    # Web interface (noVNC)
-  - "3389:3389"    # RDP protocol
-```
-
-Connect using RDP client: `localhost:3389`
+The optimized file exposes only noVNC (8006). If you need native RDP, uncomment the 3389 lines in `windows10.yml` and connect to the host/container IP. noVNC is enough for browser use and exposes less of the VM.
 
 ### Adjust Performance Settings
 
-For slower systems, reduce resource allocation:
+Slowness is usually a KVM/host problem, not a RAM-count problem. In order:
 
-```yaml
-environment:
-  RAM_SIZE: "6G"     # Minimum for Windows 10
-  CPU_CORES: "2"     # Minimum cores
-```
+1. Run `./preflight.sh`; confirm `/dev/kvm` and CPU virtualization.
+2. Check `docker stats windows` and the host's free RAM/CPU.
+3. Confirm `./windows` is on a real disk, not `/tmp` or a memory-backed filesystem.
+4. Only then raise RAM/CPU if the host has headroom. Lowering them on an already underpowered host usually makes it worse.
+5. Update the image/container and check `docker compose logs -f windows`.
 
 ---
 
@@ -327,20 +306,20 @@ environment:
 
 ### How long does Windows take to boot?
 
-- **Initial boot**: 5-10 minutes (downloading Windows image)
-- **Subsequent boots**: 2-3 minutes
+- **With KVM**: initial installation ~5-15 minutes (downloading the Windows image); subsequent boots ~1-3 minutes.
+- **Without KVM**: much slower and often unusable; do not judge the setup by a no-KVM boot.
 
 ### Can I install additional software?
 
-Yes! You have full administrator access. Installed software persists in Docker volumes between restarts.
+Yes! You have full administrator access. Installed software persists in `./windows` across container restarts. Deleting or recreating the Codespace/environment can remove it, so back up important data.
 
 ### Does this work on GitHub free tier?
 
-Yes! GitHub free tier includes 60 hours/month of Codespaces, which is sufficient for regular testing and development work.
+GitHub free Codespaces hours do not provide KVM. Windows 10 will be software-emulated (~10x slower) and may freeze. Use a KVM-capable Linux host or a VPS with nested virtualization for a usable PC.
 
 ### Can I use this for gaming?
 
-Limited. Codespaces don't have GPU acceleration. Light, older games may work, but modern 3D games won't run well.
+Limited. KVM gives CPU virtualization, not a GPU. Codespaces/most cloud hosts don't pass through a GPU, so modern 3D games won't run well. Light, older games may work.
 
 ### Is this legal to use?
 
@@ -348,15 +327,15 @@ Yes, provided you have a valid Windows license. This uses official Windows insta
 
 ### How secure is this setup?
 
-Your Windows environment runs in an isolated Docker container within your private GitHub Codespace. Only you have access unless you share the Codespace link.
+Your Windows environment runs in an isolated Docker container on your host. Only you should have access to the host/port; do not expose port 8006 publicly unless you know how to secure it.
 
 ### Can I access my files from outside?
 
-Yes, files stored in Docker volumes persist between sessions. You can also mount external volumes or use cloud storage within Windows.
+Yes, the VM disk is stored in `./windows` (the `/storage` bind mount). It persists across container restarts. Back it up; deleting it or deleting the Codespace/environment can remove it. You can also use cloud storage inside Windows.
 
 ### What internet speed do I need?
 
-Minimum 2 Mbps for basic usage. 5+ Mbps recommended for smooth experience. Initial setup requires downloading ~4GB Windows image.
+Minimum 2 Mbps for basic usage. 5+ Mbps recommended for smooth experience. Initial setup downloads a ~6 GB Windows image, plus the VM disk can grow to 64 GB.
 
 ---
 
@@ -364,61 +343,69 @@ Minimum 2 Mbps for basic usage. 5+ Mbps recommended for smooth experience. Initi
 
 ### Windows Container Won't Start
 
-Check Docker logs for errors:
+Run `./preflight.sh` first. It checks Docker, `/dev/kvm`, CPU virtualization, and disk space.
+
+Then check the logs:
 
 ```bash
-docker logs windows
+docker compose logs --since 10m windows
 ```
 
 Verify KVM access (Linux):
 
 ```bash
-ls -la /dev/kvm
+ls -l /dev/kvm
+kvm-ok        # if cpu-checker is installed
 ```
+
+If `/dev/kvm` is missing, the host does not expose KVM. Use a Linux host with VT-x/AMD-V or a VPS with nested virtualization. GitHub Codespaces usually does not provide KVM. Do not set `KVM=N` for normal use.
 
 ### Slow Performance Issues
 
-1. Reduce RAM allocation to 6G
-2. Reduce CPU cores to 2
-3. Close other resource-intensive Codespace apps
-4. Check Codespace resource usage
+1. Run `./preflight.sh`; confirm KVM is actually available.
+2. Check `docker stats windows` and the host's free RAM/CPU.
+3. Confirm `./windows` is on a real disk, not `/tmp` or a memory-backed filesystem.
+4. Check the container logs for repeated restarts or errors: `docker compose logs -f windows`.
+5. Only raise RAM/CPU if the host has headroom. Lowering them on an underpowered host usually makes it worse.
+6. Update the image/container and retry; if the host is a VM, enable nested virtualization.
 
 ### Cannot Access Port 8006
 
-1. Go to "Ports" tab in Codespace
-2. Make port 8006 visibility "Public"
-3. Click globe icon to open in browser
-4. Check firewall settings if on local Docker
+1. Check the container is running: `docker compose ps`.
+2. Codespaces: open the "Ports" tab, forward port 8006, and set its visibility as needed. Open the forwarded URL.
+3. Local Docker: try `http://localhost:8006/`; check the host firewall/router if accessing remotely.
+4. Check the container logs for port binding errors.
 
 ### Storage Full Error
 
-Clean Docker cache and unused images:
+Check the VM disk and Docker data separately:
 
 ```bash
-# Remove unused Docker data
-docker system prune -a
-
-# Check available space
 df -h
+du -sh windows
+docker system df
 ```
+
+The Windows disk is the `./windows` folder. Do not run `docker system prune -a` and assume it will fix a full `./windows`; it may not, and it can remove containers/images you need. Free space by removing unused Docker images/caches only after checking what is safe, or move/delete the VM disk after backing it up.
 
 ### Container Keeps Restarting
 
-Check if KVM is available:
+Check the logs and exit code:
 
 ```bash
-# Linux
-ls -l /dev/kvm
-
-# If not available, may need to enable KVM in BIOS
+docker compose ps
+docker compose logs --tail 200 windows
 ```
 
-### Black Screen After Login
+Common causes: missing/inaccessible KVM, insufficient disk space, a failed boot, or the host stopping/restarting the container. `restart: unless-stopped` avoids tight loops, but it will still restart after a crash. Fix the underlying error rather than relying on restarts.
 
-1. Wait 2-3 minutes for desktop to load
-2. Try refreshing browser
-3. Check if container is still running: `docker ps`
-4. Restart container: `docker restart windows`
+### Black Screen or No Desktop After Login
+
+1. Wait for the initial installation/boot: with KVM, allow 5-15 minutes on first run; without KVM it can be much longer.
+2. Check the container is running and the logs: `docker compose ps`, `docker compose logs -f windows`.
+3. Refresh the browser and try the forwarded port URL again.
+4. If the VM is stuck, restart the container: `docker compose restart windows`.
+5. If it still does not reach a desktop, run `./preflight.sh` and check KVM/disk/CPU resources.
 
 ---
 
@@ -436,7 +423,7 @@ ls -l /dev/kvm
 - [ ] Pre-configured Windows templates
 - [ ] Multiple Windows instances
 - [ ] Automated backup system
-- [ ] Performance optimization guide
+- [x] Performance optimization guide
 
 [Vote for features →](https://github.com/jephersonRD/pc-free/discussions)
 

@@ -1,0 +1,50 @@
+# PC-Free Windows 10 container
+#
+# Requires KVM (/dev/kvm) on the host. Without KVM, dockurr/windows falls
+# back to software emulation and is roughly 10x slower; Windows 10 may boot
+# but be unusable or appear frozen. GitHub Codespaces usually does not expose
+# /dev/kvm, so this is not a good host for the Windows PC.
+#
+# Usage:
+#   ./preflight.sh
+#   docker compose up -d
+#   Open http://localhost:8006/
+#
+# Optional resource overrides (only if the host has spare CPU/RAM):
+#   WINDOWS_RAM=6G WINDOWS_CORES=4 WINDOWS_DISK=64G docker compose up -d
+#
+# The VM disk lives in ./windows (the /storage bind mount). Use a real disk,
+# not /tmp and not the Docker data root. Back up this folder if the data
+# matters.
+
+services:
+  windows:
+    image: dockurr/windows
+    container_name: windows
+    environment:
+      VERSION: "10"
+      # dockurr/windows defaults are 2 cores / 4 GB. Keep those unless the
+      # host has 4+ cores and 16 GB+ RAM to spare.
+      RAM_SIZE: "${WINDOWS_RAM:-4G}"
+      CPU_CORES: "${WINDOWS_CORES:-2}"
+      DISK_SIZE: "${WINDOWS_DISK:-64G}"
+      # Optional first-run credentials. Defaults are Docker/admin.
+      USERNAME: "${WINDOWS_USERNAME:-Docker}"
+      PASSWORD: "${WINDOWS_PASSWORD:-admin}"
+    devices:
+      - /dev/kvm:/dev/kvm
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    ports:
+      - "8006:8006"
+      # Uncomment only if you need native RDP. noVNC on 8006 is enough for
+      # browser use and exposes less of the VM to the network.
+      # - "3389:3389/tcp"
+      # - "3389:3389/udp"
+    volumes:
+      - ./windows:/storage
+    # Avoid a tight restart loop that can look like a freeze. Use
+    # `docker compose logs -f windows` if it still keeps restarting.
+    restart: unless-stopped
+    stop_grace_period: 2m

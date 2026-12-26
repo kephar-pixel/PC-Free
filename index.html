@@ -19,7 +19,18 @@
     <meta name="twitter:description" content="Deploy Windows 10 in your browser. Free, no PC needed.">
     <meta name="twitter:image" content="https://jephersonrd.github.io/PC-Free/images/windows10-desktop.png">
     <link rel="stylesheet" href="style.css" />
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1809785313522754" crossorigin="anonymous"></script>
+    <script>
+      // Only load AdSense on a real deployment, not on localhost/127.0.0.1.
+      (function () {
+        var host = location.hostname;
+        if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0') return;
+        var s = document.createElement('script');
+        s.async = true;
+        s.crossOrigin = 'anonymous';
+        s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1809785313522754';
+        document.head.appendChild(s);
+      })();
+    </script>
   </head>
   <body>
     <div class="hero-wrapper">
@@ -28,6 +39,7 @@
         muted
         loop
         playsinline
+        preload="none"
         poster="images/windows10-desktop.jpg"
         class="hero-video"
       >
